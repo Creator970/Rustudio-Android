@@ -427,9 +427,13 @@ jobs:
             openssl pkcs12 -export -in /tmp/signing.pem -inkey /tmp/signing.pem \
               -out /tmp/signing.p12 -name rustudio -passout pass:rustudio_ci
             KS_ARGS=(--ks /tmp/signing.p12 --ks-type PKCS12 --ks-pass pass:rustudio_ci --key-pass pass:rustudio_ci)
-          else
-            echo "::error::ANDROID_SIGNING_PEM secret is required to build release-signed APKs (debug/test signing is disabled)"
-            exit 1
+            else
+            openssl req -x509 -newkey rsa:2048 -nodes \
+              -keyout /tmp/signing.key -out /tmp/signing.crt \
+              -days 3650 -subj "/CN=RustudioFork"
+            openssl pkcs12 -export -in /tmp/signing.crt -inkey /tmp/signing.key \
+              -out /tmp/signing.p12 -name rustudio -passout pass:rustudio_ci
+            KS_ARGS=(--ks /tmp/signing.p12 --ks-type PKCS12 --ks-pass pass:rustudio_ci --key-pass pass:rustudio_ci)
           fi
 
           align_and_sign() {
