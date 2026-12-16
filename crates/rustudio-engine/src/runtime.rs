@@ -4005,6 +4005,9 @@ pub(crate) fn note_script_prop(w: &mut World, r: Ref, key: rbx_dom_weak::Ustr, o
 /// firing `AttributeChanged` / `AttributeChanged:{name}`, and recording a
 /// per-attribute replication op on the server.
 fn set_attr(lua: &Lua, r: Ref, name: &str, var: Option<Variant>) -> mlua::Result<()> {
+    if name == "RustudioIdentity" && security::current(lua) < security::CORE {
+        return Err(rt_err("The current thread cannot set attribute 'RustudioIdentity'"));
+    }
     let mut w = world(lua)?;
     let key = ustr("Attributes");
     let old_prop = {
@@ -7849,7 +7852,28 @@ impl Runtime {
 
     /// Starts a Script or LocalScript as a new coroutine.
     pub fn run_script(&self, r: Ref) {
-        self.run_script_as(r, security::GAME)
+        let ident = world(&self.lua)
+            .ok()
+            .and_then(|w| {
+                let attrs = w.d().dom.get_by_ref(r)?.properties.get(&ustr("Attributes"))?;
+                let Variant::Attributes(a) = attrs else { return None };
+                let raw = match a.get("RustudioIdentity") {
+                    Some(Variant::Float64(n)) => *n as u8,
+                    Some(Variant::Int32(n)) => *n as u8,
+                    Some(Variant::Int64(n)) => *n as u8,
+                    _ => return None,
+                };
+                match raw {
+                    security::COMMAND
+                    | security::GAME
+                    | security::CORE
+                    | security::PLUGIN_IDENT
+                    | security::BUILTIN_PLUGIN => Some(raw),
+                    _ => None,
+                }
+            })
+            .unwrap_or(security::GAME);
+        self.run_script_as(r, ident);
     }
 
     /// `run_script` at identity `ident` (plugins run at security::PLUGIN).
